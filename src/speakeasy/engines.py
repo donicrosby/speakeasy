@@ -293,10 +293,12 @@ class VoxCPM2Engine:
         """float32 samples at `sample_rate`, and the seconds it took.
 
         The take is the stream `generate_streaming` yields, concatenated: both
-        routes run one generation, so they deliver the same samples. The
-        library's whole-take entry point is never called. `elapsed` covers the
-        consumption of the stream. Raises `BadTake` when the take carries six
-        audio patches or more per text token.
+        routes run one generation, so the samples agree sample for sample to
+        within one step of the 16-bit format. The step is the allowance for the
+        graphics hardware's run-to-run variation, not for a difference between
+        the routes. The library's whole-take entry point is never called.
+        `elapsed` covers the consumption of the stream. Raises `BadTake` when
+        the take carries six audio patches or more per text token.
         """
         with self._lock:
             t0 = time.monotonic()
