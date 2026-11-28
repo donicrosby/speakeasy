@@ -47,6 +47,7 @@ class FakeVoxCPM:
     instances: list = []
     waveform = np.zeros(PATCH_SAMPLES, dtype=np.float32)
     generate_calls: list = []
+    stream_calls: list = []
 
     def __init__(self, *args, **kwargs):
         self.tts_model = FakeTtsModel()
@@ -58,6 +59,7 @@ class FakeVoxCPM:
         cls.instances = []
         cls.waveform = np.zeros(PATCH_SAMPLES, dtype=np.float32)
         cls.generate_calls = []
+        cls.stream_calls = []
 
     @classmethod
     def from_pretrained(cls, *args, **kwargs):
@@ -68,8 +70,16 @@ class FakeVoxCPM:
         return obj
 
     def generate(self, *args, **kwargs):
+        """The whole-take entry point; the engine no longer calls it."""
         FakeVoxCPM.generate_calls.append({"args": args, "kwargs": kwargs})
         return FakeVoxCPM.waveform
+
+    def generate_streaming(self, *args, **kwargs):
+        """The streaming entry point: the take, one patch per chunk."""
+        FakeVoxCPM.stream_calls.append({"args": args, "kwargs": kwargs})
+        waveform = FakeVoxCPM.waveform
+        for start in range(0, len(waveform), PATCH_SAMPLES):
+            yield waveform[start : start + PATCH_SAMPLES]
 
 
 @pytest.fixture()
@@ -109,7 +119,11 @@ def test_voxcpm2_engine_device_auto_passes_none(fake_voxcpm):
 
 
 def test_voxcpm2_engine_generates(fake_voxcpm):
-    """Every library argument the scope fixes reaches one `generate` call."""
+    """Every library argument the scope fixes reaches the streaming call.
+
+    `synthesize` builds its take from `generate_streaming`, so the arguments
+    arrive there; the library's whole-take `generate` is never called.
+    """
     e = engines.VoxCPM2Engine("m", "cpu")
 
     audio, elapsed = e.synthesize("Hi there")
@@ -117,8 +131,9 @@ def test_voxcpm2_engine_generates(fake_voxcpm):
     assert audio.dtype == np.float32
     assert len(audio) == PATCH_SAMPLES
     assert elapsed >= 0
-    assert len(FakeVoxCPM.generate_calls) == 1
-    call = FakeVoxCPM.generate_calls[-1]
+    assert FakeVoxCPM.generate_calls == []
+    assert len(FakeVoxCPM.stream_calls) == 1
+    call = FakeVoxCPM.stream_calls[-1]
     assert call["args"] == ()
     assert call["kwargs"] == {
         "text": "Hi there",
@@ -132,10 +147,53 @@ def test_voxcpm2_engine_generates(fake_voxcpm):
     }
 
 
+def test_voxcpm2_synthesize_is_the_concatenated_stream(fake_voxcpm):
+    """`synthesize` follows `generate_streaming`: one generation, same samples.
+
+    The fake's whole-take `generate` and its streamed chunks disagree on
+    purpose. The take must be the chunks concatenated — equal, sample for
+    sample, to what the streaming route concatenates for the same seed — and
+    the library's whole-take `generate` must not be called.
+    """
+    rng = np.random.default_rng(11)
+    generate_take = rng.standard_normal(PATCH_SAMPLES).astype(np.float32)
+    first = rng.standard_normal(100).astype(np.float32)
+    second = rng.standard_normal(150).astype(np.float32)
+
+    e = engines.VoxCPM2Engine("m", "cpu")
+    generate_calls = []
+
+    def fake_generate(*args, **kwargs):
+        generate_calls.append((args, kwargs))
+        return generate_take
+
+    e._model.generate = fake_generate
+    e._model.generate_streaming = lambda *a, **k: iter([first, second])
+
+    audio, _ = e.synthesize("Hi", seed=42)
+    streamed = np.concatenate(list(e.generate_streaming("Hi", seed=42)))
+
+    assert generate_calls == []
+    assert np.array_equal(audio, np.concatenate([first, second]))
+    assert np.array_equal(audio, streamed)
+
+
+def test_voxcpm2_synthesize_empty_stream_is_an_empty_take(fake_voxcpm):
+    """A generation that yields no chunk is an empty take, not an exception."""
+    e = engines.VoxCPM2Engine("m", "cpu")
+    e._model.generate_streaming = lambda *a, **k: iter([])
+
+    audio, elapsed = e.synthesize("Hi")
+
+    assert audio.dtype == np.float32
+    assert len(audio) == 0
+    assert elapsed >= 0
+
+
 def test_voxcpm2_engine_cfg_reaches_library(fake_voxcpm):
     e = engines.VoxCPM2Engine("m", "cpu")
     e.synthesize("Hi", cfg=3.5)
-    assert FakeVoxCPM.generate_calls[-1]["kwargs"]["cfg_value"] == 3.5
+    assert FakeVoxCPM.stream_calls[-1]["kwargs"]["cfg_value"] == 3.5
 
 
 def test_voxcpm2_engine_reference_with_transcript(fake_voxcpm):
@@ -144,7 +202,7 @@ def test_voxcpm2_engine_reference_with_transcript(fake_voxcpm):
 
     e.synthesize("Hi", reference="/voices/voxcpm2/clone-a.wav", prompt_text="words")
 
-    kw = FakeVoxCPM.generate_calls[-1]["kwargs"]
+    kw = FakeVoxCPM.stream_calls[-1]["kwargs"]
     assert kw["prompt_wav_path"] == "/voices/voxcpm2/clone-a.wav"
     assert kw["prompt_text"] == "words"
     assert kw["reference_wav_path"] == "/voices/voxcpm2/clone-a.wav"
@@ -158,8 +216,8 @@ def test_voxcpm2_engine_never_prompts_without_prompt_text(fake_voxcpm):
     e.synthesize("Hi", reference="/voices/voxcpm2/clone-a.wav")
     e.synthesize("Hi", reference="/voices/voxcpm2/clone-a.wav", prompt_text="words")
 
-    assert len(FakeVoxCPM.generate_calls) == 3
-    for call in FakeVoxCPM.generate_calls:
+    assert len(FakeVoxCPM.stream_calls) == 3
+    for call in FakeVoxCPM.stream_calls:
         kwargs = call["kwargs"]
         assert ("prompt_wav_path" in kwargs) == ("prompt_text" in kwargs)
 
@@ -170,7 +228,7 @@ def test_voxcpm2_engine_reference_without_transcript(fake_voxcpm):
 
     e.synthesize("Hi", reference="/voices/voxcpm2/clone-a.wav")
 
-    kw = FakeVoxCPM.generate_calls[-1]["kwargs"]
+    kw = FakeVoxCPM.stream_calls[-1]["kwargs"]
     assert kw["reference_wav_path"] == "/voices/voxcpm2/clone-a.wav"
     assert "prompt_wav_path" not in kw
     assert "prompt_text" not in kw
@@ -179,7 +237,7 @@ def test_voxcpm2_engine_reference_without_transcript(fake_voxcpm):
 def test_voxcpm2_engine_plain_has_no_reference(fake_voxcpm):
     e = engines.VoxCPM2Engine("m", "cpu")
     e.synthesize("Hi")
-    kw = FakeVoxCPM.generate_calls[-1]["kwargs"]
+    kw = FakeVoxCPM.stream_calls[-1]["kwargs"]
     for key in ("prompt_wav_path", "prompt_text", "reference_wav_path"):
         assert key not in kw
 
@@ -207,7 +265,7 @@ def test_voxcpm2_engine_counts_tokens_over_flattened_text(fake_voxcpm):
 
 
 def test_voxcpm2_engine_seeds(fake_voxcpm, monkeypatch):
-    """With a seed, torch.manual_seed runs under the lock, before generate."""
+    """With a seed, torch.manual_seed runs under the lock, before the stream."""
     e = engines.VoxCPM2Engine("m", "cpu")
     lock = LockSpy()
     e._lock = lock
@@ -221,19 +279,22 @@ def test_voxcpm2_engine_seeds(fake_voxcpm, monkeypatch):
 
     monkeypatch.setattr(torch, "manual_seed", recording_seed)
 
-    def recording_generate(*args, **kwargs):
-        timeline.append(("generate", lock.held))
-        return np.zeros(PATCH_SAMPLES, dtype=np.float32)
+    def recording_stream(*args, **kwargs):
+        timeline.append(("stream", lock.held))
+        yield np.zeros(PATCH_SAMPLES, dtype=np.float32)
 
-    e._model.generate = recording_generate
+    e._model.generate_streaming = recording_stream
 
+    # synthesize holds the outer lock and generate_streaming re-enters it, so
+    # both the seed and the stream run two levels deep.
     e.synthesize("Hi", seed=42)
-    assert timeline == [("seed", 42, 1), ("generate", 1)]
+    assert timeline == [("seed", 42, 2), ("stream", 2)]
+    assert lock.held == 0
 
     # No seed: torch.manual_seed never runs.
     timeline.clear()
     e.synthesize("Hi")
-    assert timeline == [("generate", 1)]
+    assert timeline == [("stream", 2)]
 
 
 def test_voxcpm2_cudnn_disabled_on_hip(fake_voxcpm, monkeypatch):

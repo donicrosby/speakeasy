@@ -292,23 +292,27 @@ class VoxCPM2Engine:
     ) -> tuple[np.ndarray, float]:
         """float32 samples at `sample_rate`, and the seconds it took.
 
-        Raises `BadTake` when the take carries six audio patches or more per
-        text token.
+        The take is the stream `generate_streaming` yields, concatenated: both
+        routes run one generation, so they deliver the same samples. The
+        library's whole-take entry point is never called. `elapsed` covers the
+        consumption of the stream. Raises `BadTake` when the take carries six
+        audio patches or more per text token.
         """
-        call = self._take_call(
-            text, reference=reference, prompt_text=prompt_text, cfg=cfg
-        )
-
         with self._lock:
-            if seed is not None:
-                self._torch.manual_seed(seed)
             t0 = time.monotonic()
-            audio = self._model.generate(**call)
+            chunks = list(
+                self.generate_streaming(
+                    text,
+                    reference=reference,
+                    prompt_text=prompt_text,
+                    cfg=cfg,
+                    seed=seed,
+                )
+            )
             elapsed = time.monotonic() - t0
-            tokens = len(self._model.tts_model.text_tokenizer(_flatten_text(text)))
 
-        audio = np.asarray(audio, dtype=np.float32)
-        self._reject_bad_take(len(audio), tokens)
+        # No chunk is an empty take, exactly as an empty `generate` result was.
+        audio = np.concatenate(chunks) if chunks else np.zeros(0, dtype=np.float32)
         return audio, elapsed
 
     def generate_streaming(
