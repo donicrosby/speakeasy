@@ -252,6 +252,36 @@ function encodeWav(samples, rate) {
   return new Blob([buffer], { type: "audio/wav" });
 }
 
+// The WAV the page offers for download from a stream. Each float is one of the
+// stream's samples divided by 32768 (see decodePcm), so both signs scale by
+// 0x8000 exactly: the value is a 16-bit sample and comes back bit for bit.
+// Kept apart from encodeWav, whose floats are arbitrary — a recording clamped
+// to 1.0 scaled by 0x8000 is 32768, which a signed 16-bit write wraps.
+function encodeStreamWav(samples, rate) {
+  const buffer = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buffer);
+  const writeStr = (offset, text) => {
+    for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i));
+  };
+  writeStr(0, "RIFF");
+  view.setUint32(4, 36 + samples.length * 2, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  view.setUint32(16, 16, true); // PCM header size
+  view.setUint16(20, 1, true); // format = PCM
+  view.setUint16(22, 1, true); // channels = mono
+  view.setUint32(24, rate, true); // sample rate
+  view.setUint32(28, rate * 2, true); // byte rate
+  view.setUint16(32, 2, true); // block align
+  view.setUint16(34, 16, true); // bits per sample
+  writeStr(36, "data");
+  view.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) {
+    view.setInt16(44 + i * 2, samples[i] * 0x8000, true);
+  }
+  return new Blob([buffer], { type: "audio/wav" });
+}
+
 async function toWav(blob) {
   try {
     return await decodeToWav(blob);
@@ -720,7 +750,7 @@ async function runSpeechStreaming(payload) {
     if (ticker) window.clearInterval(ticker);
   }
   if (!usage) throw new Error(MSG.ttsError);
-  const blob = encodeWav(concatSamples(player.samples), player.rate);
+  const blob = encodeStreamWav(concatSamples(player.samples), player.rate);
   const previous = speakUrl;
   speakUrl = URL.createObjectURL(blob);
   $("speak-audio").src = speakUrl;
