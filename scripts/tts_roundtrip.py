@@ -54,7 +54,11 @@ READY_TIMEOUT = 120.0
 REQUEST_TIMEOUT = 300.0
 # Streaming: the fixed seed both takes share, and the take-equivalence rules.
 STREAM_SEED = 1234
-STREAM_TOLERANCE = 1 / 32768  # one step of the delivered 16-bit samples
+# The stream is the non-streaming take, cut into chunks: both routes run one
+# generation, so the samples agree sample for sample to within one step of the
+# 16-bit format. The step is the allowance for the graphics hardware's run-to-run
+# variation, not for a difference between the routes.
+STREAM_TOLERANCE = 1 / 32768
 STREAM_DURATION_TOLERANCE = 0.01
 
 REVERB_ENGINE = "reverb-tts"
@@ -703,7 +707,12 @@ def _max_abs_diff(a, b) -> float:
 
 
 def _same_take(a, b) -> bool:
-    """The equivalence rule: equal length, and no sample more than one step apart."""
+    """The equivalence rule: equal length, and no sample more than one step apart.
+
+    Both routes run one generation, so the delivered samples agree; the one-step
+    allowance covers the graphics hardware's run-to-run variation, not a
+    difference between the routes.
+    """
     return len(a) == len(b) and _max_abs_diff(a, b) <= STREAM_TOLERANCE
 
 
@@ -822,9 +831,11 @@ def stream_speech(base, key, text, voice, speed, step, *, model, cfg=None):
 def stream_check(base, key, text, voice, speed, step, *, model, cfg=None):
     """The streamed take against the non-streaming take for the same request.
 
-    Both are raw pcm for the same request and seed: the stream is the same take
-    to within float rounding: the same sample count, and no sample differing by more than one
-    step of the 16-bit format, the smallest difference a delivered sample can show.
+    Both are raw pcm for the same request and seed. Both routes run one
+    generation, so the stream is the non-streaming take cut into chunks: the
+    same sample count, and no sample more than one step of the 16-bit format
+    apart. The one step is the allowance for the graphics hardware's run-to-run
+    variation, not for a difference between the routes.
     """
     streamed = stream_speech(
         base, key, text, voice, speed, f"{step}_events", model=model, cfg=cfg

@@ -179,7 +179,11 @@ def test_voxcpm2_generate_streaming_chunk_shape(fake_voxcpm):
 
 
 def test_voxcpm2_streaming_matches_synthesize(fake_voxcpm):
-    """The concatenation of a stream is the take synthesize returns, exactly."""
+    """The concatenation of a stream is the take synthesize returns, exactly.
+
+    The samples match because a fake engine repeats itself; the real engine's
+    stream is its take to within one step.
+    """
     rng = np.random.default_rng(7)
     FakeVoxCPM.waveform = rng.standard_normal(5 * PATCH_SAMPLES).astype(np.float32)
     e = engines.VoxCPM2Engine("m", "cpu")
@@ -638,7 +642,10 @@ def test_streaming_format_probe():
 
 
 def test_non_streaming_unchanged(client, vox_ready):
-    """No `stream_format`: today's one-shot response, byte for byte."""
+    """No `stream_format`: the response's form and the call path are unchanged.
+
+    The body is the fake engine's take as the route encodes it.
+    """
     r = _speech(client, model="voxcpm2", input="Hi", voice="default")
 
     assert r.status_code == 200
