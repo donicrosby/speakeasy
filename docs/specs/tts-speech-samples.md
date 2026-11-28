@@ -57,7 +57,7 @@ Each ruling from the second addendum, restated as a requirement with the check t
 
 - **F7 — Page WAV one step low.** Positive samples in the page's downloaded WAV come back one step low: `s * 0x7fff` against `s * 0x8000` (the server's pcm value), read at `app.js:250`.
 
-- **F8 — libsndfile passes int16 through.** In this project's environment (soundfile 0.14.0, libsndfile 1.2.2): the int16 values 0, 1, -1, 16383, 16384, -32768 and 32767, written to a `wav` and a `flac` via `sf.SoundFile`, came back unchanged through `sf.read(dtype="int16")` and, for `wav`, stdlib `wave`. The coder re-proves this in its own environment before changing an encoder.
+- **F8 — libsndfile passes int16 through.** In this project's environment (soundfile 0.14.0, libsndfile 1.2.2): the int16 values 0, 1, -1, 16383, 16384, -32768 and 32767, written to a `wav` and a `flac` via `sf.SoundFile`, came back unchanged through `sf.read(dtype="int16")` and, for `wav`, stdlib `wave`. The coder re-proves this in its own environment before changing an encoder. Independently re-proved on 2026-11-28 in the same environment (soundfile 0.14.0, libsndfile 1.2.2, numpy 2.5.4) by writing those seven values to a `wav` and a `flac` with `sf.SoundFile(..., subtype="PCM_16")` and `f.write(array)` and reading them back with `sf.read(dtype="int16")` and, for `wav`, stdlib `wave`: unchanged on every read.
 
 ### ASSUMED
 
