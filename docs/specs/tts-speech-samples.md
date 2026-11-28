@@ -1,6 +1,6 @@
 # Speakeasy speech samples
 
-> Spec v1.0. Its facts were read at speakeasy `301cf43` and at the streaming spec's fifth revision (v2.5). Contracts: `docs/specs/tts-streaming.md` — this spec is read after it and changes only the one cross-reference sentence its section 7 adds. Validated against the orchestrator's rulings of 2026-11-28.
+> Spec v2.0. Its facts were read at speakeasy `c7bb1df` and at the streaming spec's fifth revision (v2.5). Contracts: `docs/specs/tts-streaming.md` — this spec is read after it and changes only the one cross-reference sentence its section 7 adds. Validated against the orchestrator's rulings of 2026-11-28.
 
 ## 1. Goals and non-goals
 
@@ -29,13 +29,13 @@ The owner's message of 2026-11-28, verbatim:
 
 ## 3. Orchestrator's rulings (restated as requirements)
 
-Each ruling from the second addendum, restated as a requirement with the check that proves it.
+The orchestrator's rulings of 2026-11-28, restated as requirements with the checks that prove them.
 
 | #  | Requirement | Check |
 |----|-------------|-------|
-| S18 | **Quantise once.** Every 16-bit sample the server delivers comes from one function: clip to [-1, 1], multiply by 32767, truncate toward zero. The `wav` and `flac` responses carry exactly those values: quantise to int16 first, then write the values into the container. The raw `pcm` response does not change by a bit. `mp3` is untouched: it is lossy and keeps its float input. Both server encoders follow the rule, the whole-take one (`_encode`) and the chunk one (`_encode_chunk`), although only `pcm` streams today. | `test_wav_samples_equal_pcm` — a `wav` response decoded by stdlib `wave` equals the raw `pcm` response for the same engine and input. `test_flac_samples_equal_pcm` — same for `flac`, decoded by `sf.read(dtype="int16")`. `test_chunk_encoder_follows_rule` — `_encode_chunk` on `pcm` writes the quantised values. `test_mp3_unchanged` — `_encode` still hands float to libsndfile for `mp3`. `test_streaming_format_probe_still_only_pcm` — the probe still allows only `pcm`. |
-| S19 | **The page writes the same sixteen bits.** The WAV the page builds from a stream's `pcm` carries the stream's samples exactly: both signs scale by `0x8000`, which is exact because each float is the sample divided by 32768, and a value at most 32768 is exact in float32. The fallback path, which plays the server's own `wav`, is untouched. | `test_page_wav_writer_both_signs` — a page source-pin verifies the two scalings at `app.js:250`. The orchestrator's landing check: download a stream's WAV in a real browser, decode to samples, and assert every sample equals the stream's pcm samples. |
-| S20 | **What changes for callers is stated, in the spec and in the README.** Every `wav` and `flac` response of both engines moves by at most two steps on roughly half its samples; the page's downloaded WAV moves by one step on its positive samples. Raw `pcm` and `mp3` responses are byte-identical to before. No listener can hear either: one step is 90 dB below full scale, two steps 84 dB. A client that compares a `wav` body against a stored take sees a change. | `grep` of `README.md` finds the sentence. A test verifies the byte identity of raw `pcm` and `mp3` against a golden fixture recorded before the change. |
+| S18 | **Quantise once.** Every 16-bit sample the server delivers comes from one function: clip to [-1, 1], multiply by 32767, truncate toward zero. The `wav` and `flac` responses carry exactly those values: quantise to int16 first, then write the values into the container. The raw `pcm` response does not change by a bit. `mp3` is untouched: it is lossy and keeps its float input. Both server encoders follow the rule, the whole-take one (`_encode`) and the chunk one (`_encode_chunk`), although only `pcm` streams today. A non-finite sample follows the quantiser on every route after the fix; its treatment is not defined by this lane (section 9). | `test_wav_samples_equal_pcm` — a `wav` response decoded by stdlib `wave` equals the raw `pcm` response for the same engine and input. `test_flac_samples_equal_pcm` — same for `flac`, decoded by `sf.read(dtype="int16")`. `test_chunk_encoder_follows_rule` — `_encode_chunk` with `wav` and with `flac`, each written to a `BytesIO` sink and decoded by an independent reader (stdlib `wave` for `wav`, `sf.read(dtype="int16")` for both), carries the quantised values on an adjacent-step input. `test_mp3_unchanged` — `_encode` still hands float to libsndfile for `mp3`. `test_streaming_format_probe_still_only_pcm` — the probe still allows only `pcm`. |
+| S19 | **The page writes the same sixteen bits.** The WAV the page builds from a stream's `pcm` carries the stream's samples exactly: both signs scale by `0x8000`, which is exact because each float is the sample divided by 32768, and a value at most 32768 is exact in float32. The microphone recording path is unchanged. The fallback path, which plays the server's own `wav`, is untouched. | `test_page_wav_writer_both_signs` — a page source-pin verifies the stream download writer's function body (extracted by name): both signs scale by `0x8000`, no `0x7fff` remains on the stream path. The orchestrator's landing check: download a stream's WAV in a real browser, decode to samples, and assert every sample equals the stream's pcm samples. |
+| S20 | **What changes for callers is stated, in the spec and in the README.** Every finite `wav` and `flac` sample of both engines moves by at most two steps on roughly half its samples; the page's downloaded WAV moves by one step on its positive samples. A non-finite sample follows the quantiser on every route after the fix: a `wav`'s NaN changes from -32768 to 0 (+inf stays 32767, -inf moves from -32768 to -32767, one step). A clone built from a re-uploaded `wav` reference differs by at most two steps a sample at the engine rate before resampling, inaudibly. Raw `pcm` and `mp3` responses are byte-identical to before. No listener can hear either: one step is 90 dB below full scale, two steps 84 dB. A client that compares a `wav` body against a stored take sees a change. | `grep` of `README.md` finds the sentence. The raw `pcm` route is tested directly on values built to expose the quantiser — 0.5, -0.5, 1.0, -1.0, and a value whose two scalings land on adjacent steps — plus a golden regression fixture. For `mp3`, the fixture comes from a committed script; if it differs between environments the coder reports, does not loosen. The proof that `mp3` is untouched is scenario 3. |
 
 ## 4. Verified facts
 
@@ -77,7 +77,7 @@ Each ruling from the second addendum, restated as a requirement with the check t
 
 ## 6. The page's WAV writer
 
-`encodeWav` at `app.js:250`: both signs scale by `0x8000` after the fix. The scaling is exact because each float sample `s` is a 16-bit value divided by 32768.0, so `s * 32768.0` = the original value, and a value at most 32768 is exact in float32 (24 bits of mantissa, the values are at most 16 bits). The fallback path, which plays the server's own `wav` in an `<audio>` element, is untouched.
+The stream-download writer scales both signs by `0x8000` after the fix. The scaling is exact because each float sample `s` is a 16-bit value divided by 32768.0, so `s * 32768.0` = the original value, and a value at most 32768 is exact in float32 (24 bits of mantissa, the values are at most 16 bits). The microphone recording path keeps today's writer unchanged. The fallback path, which plays the server's own `wav` in an `<audio>` element, is untouched.
 
 ## 7. Acceptance scenarios
 
@@ -104,11 +104,11 @@ Every scenario runs without a GPU. Test file: `tests/test_speech_samples.py`.
 **Then** the response is 200, the body decodes (is valid MP3), and the `_encode` call for `mp3` still passes the float array to libsndfile.
 **Test:** `test_mp3_unchanged`
 
-### Scenario 4: chunk encoder follows the rule
+### Scenario 4: chunk encoder follows the rule for containers
 
-**Given** a fake engine providing one chunk of audio.
-**When** `_encode_chunk` is called with `fmt="pcm"`.
-**Then** the bytes written to the sink equal `(np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes()`.
+**Given** a fake engine providing one chunk of audio, with a value whose two scalings land on adjacent steps (0.5: quantiser produces 16383, float-write produces 16384).
+**When** `_encode_chunk` is called with `fmt="wav"` and with `fmt="flac"`, each on a `BytesIO` sink.
+**Then** the `wav` sink decoded by stdlib `wave` and the `flac` sink decoded by `sf.read(dtype="int16")` both equal `(np.clip(audio, -1, 1) * 32767).astype("<i2")`.
 **Test:** `test_chunk_encoder_follows_rule`
 
 ### Scenario 5: streaming format probe still allows only pcm
@@ -118,25 +118,25 @@ Every scenario runs without a GPU. Test file: `tests/test_speech_samples.py`.
 **Then** only `pcm` passes; `_STREAMING_FORMATS` is `("pcm",)`.
 **Test:** `test_streaming_format_probe_still_only_pcm`
 
-### Scenario 6: page WAV writer source-pin
+### Scenario 6: page stream-download writer source-pin
 
 **Given** the source at `static/app.js`.
-**When** examined.
-**Then** the WAV writer at line 250 uses `s * 0x8000` for both signs.
+**When** the stream-download writer's function body is extracted by name.
+**Then** both signs scale by `0x8000`, no `0x7fff` remains on the stream path.
 **Test:** `test_page_wav_writer_both_signs`
 
 ### Scenario 7: pcm response byte-identical to before
 
-**Given** a golden raw `pcm` fixture recorded before the encoder change, using a fake engine.
-**When** the same request is sent after the change.
-**Then** the raw `pcm` response is byte-identical to the fixture.
+**Given** a fake engine that returns values built to expose the quantiser: 0.5 and -0.5 (adjacent steps, where float-write differs), 1.0 and -1.0 (full scale), and a value whose two scalings differ.
+**When** a take is requested as raw `pcm`.
+**Then** every sample matches `(np.clip(audio, -1, 1) * 32767).astype("<i2")` exactly. Additionally, a golden fixture recorded before the change stays byte-identical as a regression guard.
 **Test:** `test_pcm_byte_identical`
 
-### Scenario 8: mp3 response byte-identical to before
+### Scenario 8: mp3 response unchanged
 
-**Given** a golden MP3 fixture recorded before the change, using a fake engine.
+**Given** a committed script that produces a golden MP3 fixture from a fake engine.
 **When** the same request is sent after the change.
-**Then** the `mp3` response is byte-identical to the fixture.
+**Then** the `mp3` response is byte-identical to the fixture; if it differs between the two gate environments or in CI, the coder reports instead of loosening the test. The proof that `mp3` is untouched is scenario 3 — the float array still reaches libsndfile.
 **Test:** `test_mp3_byte_identical`
 
 ## 8. Docs
@@ -145,7 +145,7 @@ Every scenario runs without a GPU. Test file: `tests/test_speech_samples.py`.
 
 In `README.md`, in the speech section, add one sentence:
 
-> Starting with this release the `wav` and `flac` responses carry the same 16-bit samples as the raw `pcm` response. A `wav` or `flac` body compared against a stored take from an earlier release differs on roughly half its samples, by at most two steps — inaudible, but visible to a checksum.
+> The `wav` and `flac` responses carry the same 16-bit samples as the raw `pcm` response. A `wav` or `flac` body compared against a stored take from an earlier release differs on roughly half its samples, by at most two steps — inaudible, but visible to a checksum.
 
 ### 8.2 Cross-reference in the streaming spec
 
@@ -159,4 +159,4 @@ In `docs/specs/tts-streaming.md`, at the end of the paragraph in section 7 that 
 |---|---------------|------------|----------------|
 | 1 | **libsndfile int16 pass-through.** Verified in the orchestrator's environment (F8); the coder re-proves it before changing an encoder. If it ever fails, report and stop — nobody works around it, and the ruling's escape hatch applies (the spec is withdrawn, the lane closes, and the encoders stay as they are). | Coder, before any encoder change | The test pins it. |
 | 2 | **Page WAV equals stream in a real browser (A1).** | Orchestrator at landing | Proven once before merge. |
-| 3 | **Non-finite sample behaviour.** A NaN becomes 0 in raw `pcm` and -32768 in a `wav` on this platform. Making the function's treatment defined is a separate question, not this lane's. | Owner, if they ask | Document the current behaviour and do not change it. |
+| 3 | **Non-finite sample behaviour.** After the fix a non-finite sample follows the quantiser on every route: a `wav`'s NaN changes from -32768 to 0 (+inf stays 32767, -inf moves from -32768 to -32767, one step). This is the consequence of quantising once, not a definition of NaN treatment. Making the function's treatment defined is a separate question, not this lane's. | Owner, if they ask | State the consequence; do not define the treatment. |
