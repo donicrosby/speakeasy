@@ -23,11 +23,18 @@ def _take(*samples: int) -> array.array:
     return array.array("h", samples)
 
 
-def test_one_step_apart_is_the_same_take():
-    """One sample a single step away is rounding, not a different take."""
+def test_identical_takes_are_the_same_take():
+    """The stream is the take cut into chunks: identical samples pass."""
+    a = _take(0, 1000, -1000, 32767)
+    b = _take(0, 1000, -1000, 32767)
+    assert tts_roundtrip._same_take(a, b)
+
+
+def test_one_step_apart_is_not_the_same_take():
+    """One sample a single step away is a different take: the rule is exact."""
     a = _take(0, 1000, -1000, 32767)
     b = _take(0, 1001, -1000, 32767)
-    assert tts_roundtrip._same_take(a, b)
+    assert not tts_roundtrip._same_take(a, b)
 
 
 def test_two_steps_apart_is_not_the_same_take():
@@ -44,6 +51,6 @@ def test_a_length_difference_is_not_the_same_take():
     assert not tts_roundtrip._same_take(a, b)
 
 
-def test_stream_tolerance_is_one_step():
-    """The tolerance is exactly one step of the delivered 16-bit format."""
-    assert tts_roundtrip.STREAM_TOLERANCE == 1 / 32768
+def test_stream_tolerance_is_zero():
+    """The tolerance is zero steps: one generation, so the samples are equal."""
+    assert tts_roundtrip.STREAM_TOLERANCE == 0
