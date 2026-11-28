@@ -581,23 +581,37 @@ class _NoSeekSink(io.BytesIO):
         return False
 
 
+def _pcm16(audio: np.ndarray) -> np.ndarray:
+    """The signed 16-bit little-endian samples of a float array.
+
+    The one quantiser: clip to [-1, 1], scale by 32767, truncate toward zero.
+    The raw `pcm` response is these bytes, and a `PCM_16` container carries
+    exactly these values.
+    """
+    return (np.clip(audio, -1, 1) * 32767).astype("<i2")
+
+
 def _encode_chunk(
     audio: np.ndarray, fmt: str, sample_rate: int, sink: io.BufferedIOBase
 ) -> None:
     """Write one chunk of `audio` in `fmt` to `sink`.
 
-    `pcm` is raw s16le and goes straight to the sink. Every other format is
-    written through libsndfile, which patches its container header by seeking —
-    the property `_probe_streaming_format` measures.
+    `pcm` is raw s16le and goes straight to the sink. A `PCM_16` container
+    carries the same quantised values. Every other format is written through
+    libsndfile with the float array, which patches its container header by
+    seeking — the property `_probe_streaming_format` measures.
     """
     snd, subtype, _ = SPEECH_FORMATS[fmt]
     if snd is None:
-        sink.write((np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes())
+        sink.write(_pcm16(audio).tobytes())
         return
     with sf.SoundFile(
         sink, "w", samplerate=sample_rate, channels=1, format=snd, subtype=subtype
     ) as f:
-        f.write(audio)
+        if subtype == "PCM_16":
+            f.write(_pcm16(audio))
+        else:
+            f.write(audio)
 
 
 def _probe_streaming_format(
@@ -792,15 +806,23 @@ def _resolve_voice(voice_id: str):
 
 
 def _encode(audio: np.ndarray, fmt: str, sample_rate: int) -> tuple[bytes, str]:
-    """Encode `audio` at the sample rate of the engine that produced it."""
+    """Encode `audio` at the sample rate of the engine that produced it.
+
+    Every 16-bit sample comes from `_pcm16`: `pcm` is those bytes and a
+    `PCM_16` container carries the same values. `mp3` is lossy and keeps the
+    float array.
+    """
     snd, subtype, media = SPEECH_FORMATS[fmt]
     if snd is None:
-        return (np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes(), media
+        return _pcm16(audio).tobytes(), media
     buf = io.BytesIO()
     with sf.SoundFile(
         buf, "w", samplerate=sample_rate, channels=1, format=snd, subtype=subtype
     ) as f:
-        f.write(audio)
+        if subtype == "PCM_16":
+            f.write(_pcm16(audio))
+        else:
+            f.write(audio)
     return buf.getvalue(), media
 
 
