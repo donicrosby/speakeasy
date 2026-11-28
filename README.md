@@ -94,6 +94,11 @@ little-endian mono (`audio/pcm`), matching OpenAI's definition — at **24 kHz**
 for Reverb and **48 kHz** for VoxCPM2, the sample rate of the engine that
 produced it (`wav`, `mp3` and `flac` carry that rate in the container).
 
+The `wav` and `flac` responses carry the same 16-bit samples as the raw `pcm`
+response. A `wav` or `flac` body compared against a stored take from an earlier
+release differs on roughly half its samples, by at most two steps — inaudible,
+but visible to a checksum.
+
 ```bash
 curl -s -X POST http://localhost:8080/v1/audio/speech \
   -H "Content-Type: application/json" \
