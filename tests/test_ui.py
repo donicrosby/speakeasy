@@ -529,8 +529,9 @@ def test_page_streams_pcm_web_audio():
     assert "createBufferSource" in schedule
     assert "copyToChannel" in schedule
     assert re.search(r"source\.start\(", schedule)
-    # At done the samples become a WAV Blob for the player and the download link.
-    assert "encodeWav(" in js
+    # At done the stream download builds the WAV Blob for the player and the
+    # download link with the stream's own writer.
+    assert "encodeStreamWav(" in stream
     assert "speak-audio" in js
     assert "speak-download" in js
     # The four statistics come from the done event's usage object.

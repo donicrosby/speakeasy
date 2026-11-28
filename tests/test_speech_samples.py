@@ -237,6 +237,20 @@ def test_page_wav_writer_both_signs():
     assert "0x8000" in mic
 
 
+def test_page_stream_download_calls_the_stream_writer():
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+
+    # The stream download builds its WAV Blob with the writer that scales both
+    # signs exactly, not the microphone writer.
+    stream = _function_body(js, "runSpeechStreaming")
+    assert "encodeStreamWav(" in stream
+    assert "encodeWav(" not in stream
+
+    # The microphone recording writer keeps its whole statement, unchanged.
+    mic = _function_body(js, "encodeWav")
+    assert "view.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);" in mic
+
+
 # --- regression guards: the unchanged formats -------------------------------
 
 
