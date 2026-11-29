@@ -561,6 +561,21 @@ no-accelerator set, which resolves to the CPU torch — in a `rocm101` or
 accelerator extras are mutually exclusive and no accelerator means CPU;
 `tests/test_lock_default.py` pins both.
 
+### Specs
+
+A change to the server's behaviour is specified before it is coded, as an
+[OpenSpec](https://github.com/Fission-AI/OpenSpec) change under
+[`openspec/changes/`](openspec/changes/): a proposal, the design's facts and
+measurements, the requirements with their scenarios, and the tasks. The
+landed behaviour is the main specs under [`openspec/specs/`](openspec/specs/),
+and the change that last altered each sits under
+[`openspec/changes/archive/`](openspec/changes/archive/). CI validates every
+change strictly, and so does the one script it runs:
+
+```bash
+scripts/openspec-validate.sh   # needs node; --strict, and a warning fails the run
+```
+
 ## Design notes
 
 The architecture and the Whisper/Moonshine split are backed by measured
