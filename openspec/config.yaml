@@ -17,6 +17,12 @@ context: |
     that every name is gone at the tip.
   - There is no default model. A speech or transcription request names an engine
     the deployment lists; anything else is a 404, never a silent fall-through.
+  - An error body names the model and its state and nothing else about the backend:
+    no runtime, package, install command, setting name, weight size or exception text
+    reaches a client; the detail goes to the server log. The owner's words,
+    2026-11-29: "I wouldn't have the 503 say anything about the backend if this is
+    hosted somewhere public you just gave out what server is running the inference
+    which is bad."
   - The nano-vLLM runtime is the VoxCPM2 engine's runtime by the owner's
     instruction, not an open question: one engine with the old one removed, both
     images run it, ten diffusion steps, batching a later lane. Whether the default

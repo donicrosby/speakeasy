@@ -407,7 +407,7 @@ At startup, when `SPEAKEASY_TTS_VOXCPM_ENABLED` is false, or when the runtime's 
 
 ### Requirement: VoxCPM2 503 bodies are fixed per state
 
-The 503 bodies SHALL be fixed strings: `not_loaded` and `loading` → `voxcpm2 is still loading (first start downloads about 4.7 GB of weights)`; `error` → `voxcpm2 encountered an error and is unavailable`; `disabled` (listed by configuration but the runtime not importable) → `voxcpm2 is disabled: the runtime is not installed (uv sync --extra cpu --extra tts-voxcpm)`. The bad-take body is its own requirement.
+The 503 bodies SHALL be fixed strings naming the model and its state and nothing else about the backend: `not_loaded` and `loading` → `voxcpm2 is still loading`; `disabled` → `voxcpm2 is disabled`; `error` → `voxcpm2 encountered an error and is unavailable`. No runtime, package, install command, setting name, weight size or exception text SHALL reach a client; the detail goes to the server log. The bad-take body is its own requirement.
 
 #### Scenario: 503, 401 states
 
@@ -420,9 +420,9 @@ The 503 bodies SHALL be fixed strings: `not_loaded` and `loading` → `voxcpm2 i
 #### Scenario: The 503 body per state, byte-exact
 
 - **WHEN** `voxcpm2_unavailable()` builds the 503 for `disabled`, `not_loaded`, `loading` and `error` while `voxcpm2_error` holds a leaked detail
-- **THEN** each body is exactly `{"error": {"message": <that state's fixed string>}}` and contains no part of the detail
+- **THEN** each body is exactly `{"error": {"message": <that state's fixed string>}}`, contains no part of the detail, and names no runtime, package, install command, setting or weight size
 - **AND** in `ready` no 503 is built
-- Proved by `test_voxcpm2_503_body_per_state` and `test_voxcpm2_503_is_none_when_ready` in `tests/test_voxcpm2_api.py`, the first with the disabled string changed.
+- Proved by `test_voxcpm2_503_body_per_state` and `test_voxcpm2_503_is_none_when_ready` in `tests/test_voxcpm2_api.py`, the first with its expected strings changed.
 
 ### Requirement: No exception text reaches a client body
 
