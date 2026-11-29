@@ -63,6 +63,13 @@ Revision six's correction: both images carry the runtime — "the cuda image ins
 the runtime's own platform and its build-time check imports it, which is the owner's answer to
 the ruling that was provisional" (the ruling N12's stale item, §3).
 
+One ruling came after the conversion, on the error bodies (2026-11-29): "I wouldn't have the
+503 say anything about the backend if this is hosted somewhere public you just gave out what server
+is running the inference which is bad." Every 503 body in this change names the model and its state
+and nothing else (N42); the detail goes to the server log. His follow-up, the same day, on a
+disabled engine: "one nit if voxcmp2 is disabled it shouldn't be in the model list and as such
+would return a 404 when trying to use it." (N43).
+
 **The cost of the wait this design adds.** The first request after startup or after an idle
 period still answers 503 and pays the load, as D3 accepted. The load itself is slower than the
 stock engine's: nano 22–24 s warm and 65–108 s cold or contended, against stock 14–33 s (V39);
@@ -95,6 +102,8 @@ points at the measurement requirement.
 | N19 | The reason a request sees names what is wrong: absent → `disabled`, load failure → `error` | "VoxCPM2 starts disabled…", "VoxCPM2 503 bodies are fixed per state" |
 | N20 | Triton and inductor caches on the model volume | "The rocm image builds the runtime behind its flags with a compiler and caches on the model volume" |
 | N21 | No latent cache in this lane | "VoxCPM2 encodes the clone's reference on every request and caches no latents" |
+| N42 | An error body names the model and its state and nothing else about the backend; the detail goes to the server log (the owner, 2026-11-29; scopes N3's and N19's "says why" to the state word) | "VoxCPM2 503 bodies are fixed per state"; "No exception text reaches a client body" |
+| N43 | A disabled engine is unlisted, so a request naming it is the unknown-model 404; no disabled 503 exists (the owner, 2026-11-29; N3's "the API says why" is the log's, N19's `disabled` is a state word in readiness alone) | "VoxCPM2 starts disabled when its setting is off or the extra is missing", "GET /v1/models lists TTS engine ids by configuration", "VoxCPM2 503 bodies are fixed per state" |
 
 ## 4. Verified facts
 
@@ -759,7 +768,7 @@ Each row names the requirement that states the response; the measurements are th
 
 | Failure | Response and state (the requirement) | Measured |
 |---------|--------------------------------------|----------|
-| Runtime not importable | "VoxCPM2 starts disabled…" and "VoxCPM2 503 bodies are fixed per state": 503 with the disabled reason naming the runtime; state `disabled` | — |
+| Runtime not importable | "VoxCPM2 starts disabled…" and "GET /v1/models lists TTS engine ids by configuration": unlisted, so speech or clone-create naming it is the unknown-model 404 (N43); the module name in the server log (N42); state `disabled` | — |
 | Load raises | "A failed load sets the error state…" (untouched): 503 `voxcpm2 encountered an error and is unavailable`; the traceback to the log; state `error` | — |
 | Generation raises mid-stream (worker alive) | "No exception text reaches a client body": 500 `voxcpm2 failed to generate speech`, a `RuntimeError` whose text carries the worker-side exception; state `ready` | — |
 | Worker dies during generation | "A dead worker tears the engine down…": 500 for this request; pool stopped, exit code at ERROR, state `not_loaded`; the next request reloads, paying the cold start | 0.317 s to the caller after SIGKILL; `stop()` 0.09 s; 126.94 GB free; reload + 22 patches in 3.14 s (V25a probe) |
@@ -1038,15 +1047,22 @@ except where a row says so.
 5. **N8 cites `test_voxcpm2_text_fold`; S4 cites `test_nanovllm_text_fold`.** The delta uses S4's.
 6. **N12 still lists "the cuda image getting the runtime" as out of scope** while revision six
    says both images carry it. Revision six governs; the delta's image requirement covers both.
-7. **The disabled 503's text.** The prose's failure table and S2/N19 give the request the reason
+7. **The disabled 503's text (resolved by the owner, 2026-11-29).** The prose's failure table and
+   S2/N19 gave the request the reason
    `voxcpm2 is disabled: the runtime is not installed (uv sync --extra cpu --extra tts-voxcpm)`;
-   N3 says "the existing 503 with its reason". Today the code *logs* that shape
-   (`server.py:284-288`, with the module name) and *answers* the fixed
+   N3 said "the existing 503 with its reason"; the code answers the fixed
    `voxcpm2 is disabled; set SPEAKEASY_TTS_VOXCPM_ENABLED=true to enable it`
-   (`server.py:225-227`, V60) — a message that misleads when the cause is a missing runtime, the
-   only way a listed engine reaches the disabled 503 (a disabled setting unlists it, 404). The
-   delta follows the table and S2 (three statements against one) and changes the fixed string in
-   "VoxCPM2 503 bodies are fixed per state"; the owner may overrule.
+   (`server.py:225-227`, V60) and logs the first shape with the module name
+   (`server.py:284-288`, V49a). The owner ruled both client strings out: "I wouldn't have the 503
+   say anything about the backend if this is hosted somewhere public you just gave out what server
+   is running the inference which is bad." The delta states N42: every 503 body names the model and
+   its state and nothing else; the loading body loses its weight-size parenthetical, the disabled
+   body its setting hint, and the server log keeps the detail (V49a's line, with the module name).
+   The owner's follow-up the same day removed the disabled body itself: "one nit if voxcmp2 is
+   disabled it shouldn't be in the model list and as such would return a 404 when trying to use
+   it." A runtime that does not import starts the engine disabled and unlisted, so a request
+   naming it is the unknown-model 404 (N43); no 503 is built for the `disabled` state, and the
+   listing requirement is MODIFIED to say so.
 8. **The order of close and release on the buffer-cap path.** tts-streaming's requirement "The
    buffer cap ends a generation and never parks one" says the thread "closes the engine's
    generator, releases the lock"; the code's `finally` (1205-1210) runs after the `with tts_lock`
