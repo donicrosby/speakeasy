@@ -1,0 +1,11 @@
+# Tasks: tts-speech-samples
+
+Backfill of a landed change. Every box is ticked because every slice is on main (squash commit `4639466`, PR #12).
+
+- [x] Spec `docs/specs/tts-speech-samples.md` to v2.0: the samples in an audio container, the independent libsndfile int16 pass-through checks, the chunk encoder proven, the non-finite consequence stated, the page-writer scope fixed — branches `spec/tts-speech-samples`, `spec/tts-speech-samples-rev2` (reviews on `review/tts-speech-samples-spec`, `review/tts-speech-samples-rev2`)
+- [x] Server: `_pcm16` as the one quantiser; `_encode` and `_encode_chunk` write int16 into a `PCM_16` container and keep the float array for `mp3` — `src/speakeasy/server.py` — branch `fix/tts-speech-samples` (landed as the PR branch `fix/tts-audio-containers`)
+- [x] Tests: eight in `tests/test_speech_samples.py` on a fake engine, with the golden fixtures `tests/fixtures/speech_pcm.bin` and `tests/fixtures/speech_mp3.mp3` written by `scripts/make_sample_fixtures.py` — branch `fix/tts-speech-samples` (PR branch `fix/tts-audio-containers`)
+- [x] Page: `encodeStreamWav` for the stream download in `runSpeechStreaming`; `encodeWav` keeps the microphone path — `src/speakeasy/static/app.js`, `tests/test_ui.py` — branch `fix/tts-speech-samples` (PR branch `fix/tts-audio-containers`)
+- [x] Docs: the README's sentence on what a caller sees, and the streaming spec's one cross-reference sentence — `README.md`, `docs/specs/tts-streaming.md` — branch `fix/tts-speech-samples` (PR branch `fix/tts-audio-containers`)
+- [x] Security-review pin: the stream download's writer call and the microphone writer's statement — the ninth test, `test_page_stream_download_calls_the_stream_writer` in `tests/test_speech_samples.py`, and `tests/test_ui.py` — branch `fix/tts-speech-samples-pin` (review on `review/tts-speech-samples-pin`; PR branch `fix/tts-audio-containers`)
+- [x] Landed: PR #12, squash commit `4639466` on main, 2026-11-28 — "fix(tts): a wav or flac carries the same samples as raw pcm; the page's stream download writes them exactly"; the suite runs on mock engines in CI (`.github/workflows/test.yml`: `uv sync --all-groups`, `uv run pytest tests/ -v`), and the orchestrator's measurement ran through the server on the real GPU (`design.md`, F6)

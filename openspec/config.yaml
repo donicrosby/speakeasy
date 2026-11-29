@@ -1,0 +1,90 @@
+schema: spec-driven
+
+# What an agent cannot read from the code. The owner's directives, how a spec is
+# written here, and the tooling that has bitten. Keep it current: a stale line is
+# a bug in every artifact that inherits it.
+context: |
+  speakeasy is an OpenAI-compatible transcription and speech server (Python 3.12,
+  uv, FastAPI, src layout) shipped as two images, cuda and rocm.
+
+  Owner directives. Settled. A change that contradicts one is wrong, not bold:
+  - Every image carries every engine and feature. A thing that ships in one image
+    ships in the other unless the owner names the exception in words. An image a
+    change does not validate is a risk the change names, never a variant it leaves out.
+  - A replacement deletes what it replaces, in the same change: no setting left
+    beside the new path, no kept default, no second way to do one thing. The
+    proposal lists what the change removes by file and line, and the review checks
+    that every name is gone at the tip.
+  - There is no default model. A speech or transcription request names an engine
+    the deployment lists; anything else is a 404, never a silent fall-through.
+  - The nano-vLLM runtime is the VoxCPM2 engine's runtime by the owner's
+    instruction, not an open question: one engine with the old one removed, both
+    images run it, ten diffusion steps, batching a later lane. Whether the default
+    of SPEAKEASY_TTS_VOXCPM_ENABLED flips to false is the owner's open call.
+  - uv for everything, never pip by hand. The suite runs on mock engines through
+    sys.modules: no GPU, no model downloads, no Docker. Real-model verification is
+    a landing step on the built image.
+
+  How a spec is written here:
+  - An in-flight spec is one OpenSpec change under openspec/changes/<id>/, with one
+    home per statement. proposal.md says why, what changes and what it impacts: it
+    names every landed prose spec under docs/specs/ whose behaviour it alters, and
+    its non-goals. design.md is the narrative: each fact marked VERIFIED with the
+    file and line it was read at, or UNVERIFIED with the check that will settle it;
+    measurements with their method; failure modes; lifecycle; what the change
+    removes. specs/<capability>/spec.md is the contract, the requirements and their
+    scenarios, written once and nowhere else. tasks.md lists the slices with their
+    branches, and its last task is the landing.
+  - A landed feature's record is its main spec under openspec/specs/<capability>/
+    spec.md, and the change that last altered it sits under openspec/changes/archive/.
+    There is no other copy. A change that alters a requirement modifies or removes it
+    in its delta, and the archive applies that to the main spec.
+  - Precedence when texts disagree: the card, then the change's spec delta, then
+    design.md, then the lane brief on the board.
+  - No card id, board slug, ruling code, review finding label or branch name in a
+    spec artifact; branch names live in tasks.md alone, and the archived narratives
+    moved from the prose specs keep the codes they were written with. The owner's
+    words are quoted verbatim where they settled a design, and a quote is checked
+    against the message before it is written.
+  - A limit is counted before it is called unreachable. A number carries its source
+    or its arithmetic beside it. An absolute (never, no request, always) is checked
+    against every continuation the code allows before it is written.
+
+  Tooling:
+  - scripts/openspec-validate.sh is the gate: --strict over every change, and a
+    warning fails it. The CLI needs node, which the sandboxes lack; run the script
+    inside the hermes container, docker exec -u hermes -w <worktree> hermes bash
+    scripts/openspec-validate.sh. CI runs the same script in the lint workflow.
+  - A requirement's text is 500 characters or fewer and says SHALL or MUST;
+    enumerations and edge cases go into its scenario's bullets. Every requirement
+    has at least one scenario, with bold WHEN and THEN keys, and each scenario names
+    the test that proves it.
+  - A fresh worktree has no virtualenv, and the sandbox exports
+    UV_PROJECT_ENVIRONMENT=/opt/venv: export UV_PROJECT_ENVIRONMENT="$PWD/.venv"
+    before any uv command, or a bare uv sync rewrites the shared environment.
+
+rules:
+  proposal:
+    - State the non-goals in their own section
+    - Name every requirement the change removes or modifies, by capability and header
+    - Quote the owner's decision verbatim where one settled the design
+    - Say what the change removes when it replaces something
+  design:
+    - Mark every fact VERIFIED with the file and line it was read at, or UNVERIFIED with the check that will settle it
+    - Never restate a requirement or a scenario; cite it by its name
+    - State the cost of any wait the design adds, with the measurement and who accepted it
+  specs:
+    - Keep each requirement's text at 500 characters or fewer and word it as SHALL or MUST
+    - Give every requirement at least one scenario, with bold WHEN and THEN keys
+    - Name the test that proves each scenario
+    - Write each requirement and each scenario once, in this file and nowhere else
+  tasks:
+    - One task per slice, with its branch and its files
+    - Make the last task the landing, the gates in both environments plus the validate script
+    - Leave every box unticked; a box is ticked when its slice is on main
+
+operations:
+  archive:
+    guidance:
+      - Run scripts/openspec-validate.sh first; a change with a real delta archives without --skip-specs
+      - Archive only after the change's code is on main, and commit the archived change with the specs it updated
