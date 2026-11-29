@@ -390,7 +390,7 @@ A VoxCPM2 speech request SHALL trigger the load (single flight), pass the gate w
 
 ### Requirement: VoxCPM2 starts disabled when its setting is off or the extra is missing
 
-At startup, when `SPEAKEASY_TTS_VOXCPM_ENABLED` is false, or when the runtime's module `nanovllm_voxcpm` cannot be imported (the startup check imports it), the state SHALL be `disabled`, no clone store and no timer thread are created, and every endpoint answers as the disabled row: clones absent from the listing, readiness `"voxcpm2": "disabled"`. Reverb's `start_tts()` MUST NOT touch VoxCPM2.
+At startup, when `SPEAKEASY_TTS_VOXCPM_ENABLED` is false, or when the runtime's module `nanovllm_voxcpm` cannot be imported (the startup check imports it), the state SHALL be `disabled`, no clone store and no timer thread are created, and the engine is unlisted: absent from `GET /v1/models`, so a speech or clone-create request naming it answers the unknown-model 404; clones absent from the voice listing; readiness `"voxcpm2": "disabled"`. Reverb's `start_tts()` MUST NOT touch VoxCPM2.
 
 #### Scenario: Disabled by the setting
 
@@ -402,24 +402,25 @@ At startup, when `SPEAKEASY_TTS_VOXCPM_ENABLED` is false, or when the runtime's 
 
 - **WHEN** `start_voxcpm2()` runs with the setting true but `import nanovllm_voxcpm` raising
 - **THEN** the state is `"disabled"`, no store is created and no thread is started
-- **AND** the engine stays listed by configuration, so a speech or clone-create request naming it then answers the disabled 503 rather than a 404 — the reason names the runtime, and nothing else answers
-- Proved by `test_voxcpm2_disabled_when_import_missing` and `test_voxcpm2_not_installed_503` in `tests/test_voxcpm2_api.py` (the second written by the engine slice).
+- **AND** the engine is unlisted, so a speech or a clone-create request naming it answers the unknown-model 404, and no 503 is built for it
+- **AND** the server log names the module that failed to import
+- Proved by `test_voxcpm2_disabled_when_import_missing`, `test_models_omits_voxcpm2_when_import_missing` and `test_voxcpm2_unlisted_when_import_missing_is_404` in `tests/test_voxcpm2_api.py` (the last two written by the engine slice).
 
 ### Requirement: VoxCPM2 503 bodies are fixed per state
 
-The 503 bodies SHALL be fixed strings naming the model and its state and nothing else about the backend: `not_loaded` and `loading` → `voxcpm2 is still loading`; `disabled` → `voxcpm2 is disabled`; `error` → `voxcpm2 encountered an error and is unavailable`. No runtime, package, install command, setting name, weight size or exception text SHALL reach a client; the detail goes to the server log. The bad-take body is its own requirement.
+The 503 bodies SHALL be fixed strings naming the model and its state and nothing else about the backend: `not_loaded` and `loading` → `voxcpm2 is still loading`; `error` → `voxcpm2 encountered an error and is unavailable`. A disabled engine is unlisted and never reaches a route. No runtime, package, install command, setting name, weight size or exception text SHALL reach a client; the detail goes to the server log. The bad-take body is its own requirement.
 
 #### Scenario: 503, 401 states
 
 - **WHEN** speech is called with `model=voxcpm2` in `not_loaded`, `loading` or `error`
 - **THEN** each answers 503 with the correct fixed message for its state
-- **AND** with the engine disabled by configuration the model is unlisted, so the answer is 404 (see "voxcpm2 disabled → absent from listing, speech/clone 404")
+- **AND** with the engine disabled, by configuration or by a runtime that does not import, the model is unlisted, so the answer is the unknown-model 404 (see "voxcpm2 disabled → absent from listing, speech/clone 404")
 - **AND** with an API key configured and none sent, the response is 401
 - Proved by `test_voxcpm2_speech_503_401` in `tests/test_voxcpm2_api.py`.
 
 #### Scenario: The 503 body per state, byte-exact
 
-- **WHEN** `voxcpm2_unavailable()` builds the 503 for `disabled`, `not_loaded`, `loading` and `error` while `voxcpm2_error` holds a leaked detail
+- **WHEN** `voxcpm2_unavailable()` builds the 503 for `not_loaded`, `loading` and `error` while `voxcpm2_error` holds a leaked detail
 - **THEN** each body is exactly `{"error": {"message": <that state's fixed string>}}`, contains no part of the detail, and names no runtime, package, install command, setting or weight size
 - **AND** in `ready` no 503 is built
 - Proved by `test_voxcpm2_503_body_per_state` and `test_voxcpm2_503_is_none_when_ready` in `tests/test_voxcpm2_api.py`, the first with its expected strings changed.
@@ -433,6 +434,35 @@ Every VoxCPM2 error body SHALL be a fixed string per state; exception text (`vox
 - **WHEN** the engine raises `RuntimeError("boom <secret path>")` during a speech request, a dead worker's traceback included
 - **THEN** the response is 500 (or 503) with a fixed body that contains neither `boom` nor the secret
 - Proved by `test_no_exception_text_in_voxcpm2_error_bodies` in `tests/test_voxcpm2_api.py`; the loader half by the scenario "load failure sets error, no auto-retry"; the dead worker by `test_nanovllm_dead_worker`; the one 400 that carries a runtime sentence by the cap-ladder requirement's scenario.
+
+### Requirement: GET /v1/models lists TTS engine ids by configuration
+
+`GET /v1/models` SHALL list `reverb-tts` whenever `SPEAKEASY_TTS_ENABLED` is true and `voxcpm2` whenever `SPEAKEASY_TTS_VOXCPM_ENABLED` is true and the engine did not start disabled (a runtime that does not import leaves it unlisted), after the transcription ids and never by load state, each as `{"id": "<engine-id>", "object": "model", "created": 0, "owned_by": "speakeasy"}`. A listed engine that is not ready keeps its 503s.
+
+#### Scenario: models lists voxcpm2 when not disabled
+
+- **WHEN** `voxcpm2` is enabled and its state is `not_loaded`
+- **THEN** `"voxcpm2"` appears in the model ids
+- Proved by `test_models_lists_voxcpm2` in `tests/test_voxcpm2_api.py`.
+
+#### Scenario: models omits voxcpm2 when disabled
+
+- **WHEN** `voxcpm2` is disabled by configuration
+- **THEN** `"voxcpm2"` is absent from the model ids
+- Proved by `test_models_omits_voxcpm2_when_disabled` in `tests/test_voxcpm2_api.py`.
+
+#### Scenario: both engines enabled, nothing loaded → listing names both
+
+- **WHEN** both engines are enabled and neither is loaded
+- **THEN** `reverb-tts` and `voxcpm2` both appear in the listing, as its last two ids
+- **AND** `POST /v1/audio/speech` with `{"model": "reverb-tts", "input": "Hi"}` is 503 with the Reverb loading reason, never a 404
+- Proved by `test_models_lists_both_when_unloaded` in `tests/test_voxcpm2_api.py`, `test_models_lists_tts_by_configuration` and `test_listed_reverb_answers_loading_503` in `tests/test_tts.py`.
+
+#### Scenario: models omits voxcpm2 when the runtime does not import
+
+- **WHEN** `voxcpm2` is enabled by configuration but `import nanovllm_voxcpm` raises at startup
+- **THEN** the state is `"disabled"` and `"voxcpm2"` is absent from the model ids, so a request naming it answers the unknown-model 404
+- Proved by `test_models_omits_voxcpm2_when_import_missing` and `test_voxcpm2_unlisted_when_import_missing_is_404` in `tests/test_voxcpm2_api.py` (written by the engine slice).
 
 ## REMOVED Requirements
 

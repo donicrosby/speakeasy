@@ -66,7 +66,9 @@ the ruling that was provisional" (the ruling N12's stale item, §3).
 One ruling came after the conversion, on the error bodies (2026-11-29): "I wouldn't have the
 503 say anything about the backend if this is hosted somewhere public you just gave out what server
 is running the inference which is bad." Every 503 body in this change names the model and its state
-and nothing else (N42); the detail goes to the server log.
+and nothing else (N42); the detail goes to the server log. His follow-up, the same day, on a
+disabled engine: "one nit if voxcmp2 is disabled it shouldn't be in the model list and as such
+would return a 404 when trying to use it." (N43).
 
 **The cost of the wait this design adds.** The first request after startup or after an idle
 period still answers 503 and pays the load, as D3 accepted. The load itself is slower than the
@@ -101,6 +103,7 @@ points at the measurement requirement.
 | N20 | Triton and inductor caches on the model volume | "The rocm image builds the runtime behind its flags with a compiler and caches on the model volume" |
 | N21 | No latent cache in this lane | "VoxCPM2 encodes the clone's reference on every request and caches no latents" |
 | N42 | An error body names the model and its state and nothing else about the backend; the detail goes to the server log (the owner, 2026-11-29; scopes N3's and N19's "says why" to the state word) | "VoxCPM2 503 bodies are fixed per state"; "No exception text reaches a client body" |
+| N43 | A disabled engine is unlisted, so a request naming it is the unknown-model 404; no disabled 503 exists (the owner, 2026-11-29; N3's "the API says why" is the log's, N19's `disabled` is a state word in readiness alone) | "VoxCPM2 starts disabled when its setting is off or the extra is missing", "GET /v1/models lists TTS engine ids by configuration", "VoxCPM2 503 bodies are fixed per state" |
 
 ## 4. Verified facts
 
@@ -765,7 +768,7 @@ Each row names the requirement that states the response; the measurements are th
 
 | Failure | Response and state (the requirement) | Measured |
 |---------|--------------------------------------|----------|
-| Runtime not importable | "VoxCPM2 starts disabled…" and "VoxCPM2 503 bodies are fixed per state": 503 `voxcpm2 is disabled`, the module name in the server log (N42); state `disabled` | — |
+| Runtime not importable | "VoxCPM2 starts disabled…" and "GET /v1/models lists TTS engine ids by configuration": unlisted, so speech or clone-create naming it is the unknown-model 404 (N43); the module name in the server log (N42); state `disabled` | — |
 | Load raises | "A failed load sets the error state…" (untouched): 503 `voxcpm2 encountered an error and is unavailable`; the traceback to the log; state `error` | — |
 | Generation raises mid-stream (worker alive) | "No exception text reaches a client body": 500 `voxcpm2 failed to generate speech`, a `RuntimeError` whose text carries the worker-side exception; state `ready` | — |
 | Worker dies during generation | "A dead worker tears the engine down…": 500 for this request; pool stopped, exit code at ERROR, state `not_loaded`; the next request reloads, paying the cold start | 0.317 s to the caller after SIGKILL; `stop()` 0.09 s; 126.94 GB free; reload + 22 patches in 3.14 s (V25a probe) |
@@ -1055,6 +1058,11 @@ except where a row says so.
    is running the inference which is bad." The delta states N42: every 503 body names the model and
    its state and nothing else; the loading body loses its weight-size parenthetical, the disabled
    body its setting hint, and the server log keeps the detail (V49a's line, with the module name).
+   The owner's follow-up the same day removed the disabled body itself: "one nit if voxcmp2 is
+   disabled it shouldn't be in the model list and as such would return a 404 when trying to use
+   it." A runtime that does not import starts the engine disabled and unlisted, so a request
+   naming it is the unknown-model 404 (N43); no 503 is built for the `disabled` state, and the
+   listing requirement is MODIFIED to say so.
 8. **The order of close and release on the buffer-cap path.** tts-streaming's requirement "The
    buffer cap ends a generation and never parks one" says the thread "closes the engine's
    generator, releases the lock"; the code's `finally` (1205-1210) runs after the `with tts_lock`

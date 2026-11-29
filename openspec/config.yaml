@@ -22,7 +22,10 @@ context: |
     reaches a client; the detail goes to the server log. The owner's words,
     2026-11-29: "I wouldn't have the 503 say anything about the backend if this is
     hosted somewhere public you just gave out what server is running the inference
-    which is bad."
+    which is bad." A disabled engine is unlisted, so a request naming it is the
+    unknown-model 404, never a 503 that explains itself: "one nit if voxcmp2 is
+    disabled it shouldn't be in the model list and as such would return a 404 when
+    trying to use it."
   - The nano-vLLM runtime is the VoxCPM2 engine's runtime by the owner's
     instruction, not an open question: one engine with the old one removed, both
     images run it, ten diffusion steps, batching a later lane. Whether the default
