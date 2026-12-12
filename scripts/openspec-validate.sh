@@ -10,7 +10,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 export NO_UPDATE_NOTIFIER=1 npm_config_update_notifier=false npm_config_fund=false npm_config_audit=false
 # Pinned: the validator's rules move between versions, and a gate that moves is not a gate.
-out="$(npx -y @fission-ai/openspec@2.2.0 validate --all --strict 2>&1)"
+out="$(npx -y @fission-ai/openspec@2.3.0 validate --all --strict 2>&1)"
 rc=$?
 printf '%s\n' "$out" | grep -v '^npm notice'
 if [ "$rc" -ne 0 ]; then
